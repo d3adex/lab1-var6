@@ -53,6 +53,16 @@ Entity create_entity(enum EntityType type, int x, int y, int level_depth) {
     ent.drop_item_id =
         TROPHY_ID_MIN + rand() % (TROPHY_ID_MAX - TROPHY_ID_MIN + 1);
     break;
+
+  case ENT_BOSS:
+    ent.symbol = 'B';
+    ent.max_hp = scale_stat(BASE_MONSTER_HP, level_depth) * BOSS_STAT_MULTIPLIER;
+    ent.hp = ent.max_hp;
+    ent.attack = scale_stat(BASE_MONSTER_ATTACK, level_depth) * BOSS_STAT_MULTIPLIER;
+    ent.defense = scale_stat(BASE_MONSTER_DEFENSE, level_depth) * BOSS_STAT_MULTIPLIER;
+    ent.gold_reward = scale_stat(BASE_MONSTER_GOLD, level_depth);
+    ent.drop_item_id = TROPHY_ID_MIN + rand() % (TROPHY_ID_MAX - TROPHY_ID_MIN + 1);
+    break;
   }
 
   return ent;
@@ -81,6 +91,8 @@ const char *get_entity_name(enum EntityType type) {
     return "Целебный куст";
   case ENT_MONSTER:
     return "Монстр";
+  case ENT_BOSS:
+    return "Босс-Хранитель";
   default:
     return "Объект";
   }
@@ -147,7 +159,8 @@ void interact_with_entity(Player *player, Entity *ent,
     break;
   }
 
-  case ENT_MONSTER: {
+  case ENT_MONSTER:
+  case ENT_BOSS: {
     player->stamina -= ACTION_STAMINA_COST;
     if (player->stamina < 0) {
       player->stamina = 0;
@@ -165,20 +178,20 @@ void interact_with_entity(Player *player, Entity *ent,
         int slot = add_item_to_inventory(player, ent->drop_item_id);
         if (slot != -1) {
           snprintf(log->last_event, sizeof(log->last_event),
-                   "Монстр повержен (-%d HP)! +%d зол., трофей: %s (слот %d).",
-                   dmg_to_monster, ent->gold_reward,
-                   item_names[ent->drop_item_id], slot);
+                   "%s повержен (-%d HP)! +%d зол., трофей: %s (слот %d).",
+                   get_entity_name(ent->type), dmg_to_monster,
+                   ent->gold_reward, item_names[ent->drop_item_id], slot);
         } else {
           snprintf(log->last_event, sizeof(log->last_event),
-                   "Монстр повержен (-%d HP)! +%d зол. Рюкзак полон, трофей "
+                   "%s повержен (-%d HP)! +%d зол. Рюкзак полон, трофей "
                    "(%s) пропал.",
-                   dmg_to_monster, ent->gold_reward,
-                   item_names[ent->drop_item_id]);
+                   get_entity_name(ent->type), dmg_to_monster,
+                   ent->gold_reward, item_names[ent->drop_item_id]);
         }
       } else {
         snprintf(log->last_event, sizeof(log->last_event),
-                 "Монстр повержен (-%d HP)! Награда: +%d золота.",
-                 dmg_to_monster, ent->gold_reward);
+                 "%s повержен (-%d HP)! Награда: +%d золота.",
+                 get_entity_name(ent->type), dmg_to_monster, ent->gold_reward);
       }
     } else {
       int dmg_to_player = calc_damage(ent->attack, player->defense);
@@ -187,9 +200,9 @@ void interact_with_entity(Player *player, Entity *ent,
         player->hp = 0;
       }
       snprintf(log->last_event, sizeof(log->last_event),
-               "Вы нанесли монстру %d урона (HP монстра: %d/%d). Монстр "
-               "контратаковал: -%d HP.",
-               dmg_to_monster, ent->hp, ent->max_hp, dmg_to_player);
+               "Вы нанесли %d урона (%s: %d/%d HP). Контратака: -%d HP.",
+               dmg_to_monster, get_entity_name(ent->type), ent->hp,
+               ent->max_hp, dmg_to_player);
     }
     break;
   }

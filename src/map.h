@@ -11,6 +11,7 @@
 #define MAP_SKETCH_STAMINA_COST 5
 #define FLOOR_TIME_COST 1
 #define BASE_GOLD_MULTIPLIER 10
+#define BOSS_FLOOR_INTERVAL 3
 
 enum CellType {
   CELL_EMPTY = '.',
@@ -18,6 +19,7 @@ enum CellType {
   CELL_ROCK = 'R',
   CELL_HEAL = '+',
   CELL_MONSTER = 'M',
+  CELL_BOSS = 'B',
   CELL_CAMP = '^',
   CELL_HERO = '@',
   CELL_FOG = '?'

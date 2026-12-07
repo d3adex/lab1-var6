@@ -140,25 +140,43 @@ Map *create_map(int level_depth) {
   random_free_cell(map, &map->camp_x, &map->camp_y);
   map->grid[map->camp_y][map->camp_x] = CELL_CAMP;
 
-  // Количество сущностей в процентах от площади карты
+  // Количество сущностей в процентах от площади карты + босс на каждом 3-м этаже
   int area = map->width * map->height;
   int max_entities = area - 2;
-  int target_count = (area * map->info.obstacle_chance) / 100;
-  if (target_count < 1 && max_entities >= 1) {
-    target_count = 1;
+  int has_boss = (level_depth > 0 && level_depth % BOSS_FLOOR_INTERVAL == 0);
+
+  int regular_count = (area * map->info.obstacle_chance) / 100;
+  if (regular_count < 1 && max_entities >= 1) {
+    regular_count = 1;
   }
-  if (target_count > max_entities) {
-    target_count = max_entities;
+  if (regular_count + has_boss > max_entities) {
+    regular_count = max_entities - has_boss;
+    if (regular_count < 0) {
+      regular_count = 0;
+    }
   }
 
-  if (target_count > 0) {
-    map->entities = malloc(target_count * sizeof(Entity));
+  int total_entities = regular_count + has_boss;
+  if (total_entities > 0) {
+    map->entities = malloc(total_entities * sizeof(Entity));
     if (map->entities == NULL) {
       free_map(map);
       return NULL;
     }
 
-    for (int i = 0; i < target_count; i++) {
+    // Генерация уникального Босса-Хранителя (B) на этажах 3, 6, 9...
+    if (has_boss) {
+      int bx = 0, by = 0;
+      if (random_free_cell(map, &bx, &by)) {
+        map->entities[map->entity_count] =
+            create_entity(ENT_BOSS, bx, by, level_depth);
+        map->grid[by][bx] = map->entities[map->entity_count].symbol;
+        map->entity_count++;
+      }
+    }
+
+    // Генерация остальных сущностей этажа
+    for (int i = 0; i < regular_count; i++) {
       int ex = 0, ey = 0;
       if (!random_free_cell(map, &ex, &ey)) {
         break;
@@ -365,7 +383,16 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
     Entity *blocker = find_entity_at(new_map->entities, new_map->entity_count,
                                      player->x, player->y);
     if (blocker != NULL) {
-      blocker->is_alive = 0;
+      if (blocker->type == ENT_BOSS) {
+        int new_bx = 0, new_by = 0;
+        if (random_free_cell(new_map, &new_bx, &new_by)) {
+          blocker->x = new_bx;
+          blocker->y = new_by;
+          new_map->grid[new_by][new_bx] = blocker->symbol;
+        }
+      } else {
+        blocker->is_alive = 0;
+      }
     }
     new_map->grid[player->y][player->x] = CELL_EMPTY;
   }
@@ -381,12 +408,19 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
                new_map->info.gold_multiplier;
   player->gold += reward;
 
-  snprintf(log->last_event, sizeof(log->last_event),
-           "Переход на этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d "
-           "золота.",
-           new_map->level_depth, get_biome_name(new_map->info.biome),
-           new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
-           reward);
+  if (new_map->level_depth % BOSS_FLOOR_INTERVAL == 0) {
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Этаж %d (%s, +%d зол.). Внимание: этаж охраняет Босс (B)!",
+             new_map->level_depth, get_biome_name(new_map->info.biome),
+             reward);
+  } else {
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Переход на этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d "
+             "золота.",
+             new_map->level_depth, get_biome_name(new_map->info.biome),
+             new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
+             reward);
+  }
 
   *map_ptr = new_map;
   return 1;

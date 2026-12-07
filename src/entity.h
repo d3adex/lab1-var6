@@ -25,7 +25,15 @@
 #define BASE_MONSTER_DEFENSE 2
 #define BASE_MONSTER_GOLD 8
 
-enum EntityType { ENT_TREE = 0, ENT_ROCK, ENT_HEAL, ENT_MONSTER };
+#define BOSS_STAT_MULTIPLIER 3
+
+enum EntityType {
+  ENT_TREE = 0,
+  ENT_ROCK,
+  ENT_HEAL,
+  ENT_MONSTER,
+  ENT_BOSS
+};
 
 typedef struct Entity {
   enum EntityType type;
