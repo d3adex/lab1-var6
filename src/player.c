@@ -16,6 +16,8 @@ Player *create_player(void) {
   player->max_hp = START_HP;
   player->stamina = START_STAMINA;
   player->max_stamina = START_STAMINA;
+  player->attack = START_ATTACK;
+  player->defense = START_DEFENSE;
   player->gold = START_GOLD;
   player->sketched_maps = 0;
   player->x = 0;
@@ -86,6 +88,7 @@ void print_player_card(const Player *player,
   printf("Имя:             %s\n", player->name);
   printf("Здоровье:        %d / %d\n", player->hp, player->max_hp);
   printf("Выносливость:    %d / %d\n", player->stamina, player->max_stamina);
+  printf("Атака / Защита:  %d / %d\n", player->attack, player->defense);
   printf("Золото:          %d\n", player->gold);
   printf("Зарисовано карт: %d\n", player->sketched_maps);
   printf("Дата и время:    День %d, %02d:00\n", player->day, player->hour);
@@ -195,6 +198,20 @@ void sell_sketched_maps(Player *player) {
   printf("Вы продали зарисованные карты (%d шт.) и получили %d бонусного "
          "золота! Всего золота: %d\n",
          count, bonus_gold, player->gold);
+}
+// Добавление добытого предмета в первый свободный слот (по индексу)
+int add_item_to_inventory(Player *player, int item_id) {
+  if (player == NULL || item_id <= 0 || item_id >= MAX_ITEMS) {
+    return -1;
+  }
+
+  for (int i = 0; i < player->inventory_size; i++) {
+    if (player->inventory[i] == 0) {
+      player->inventory[i] = item_id;
+      return i;
+    }
+  }
+  return -1;
 }
 
 // Вывод содержимого рюкзака

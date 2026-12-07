@@ -1,11 +1,13 @@
 #ifndef MAP_H
 #define MAP_H
 
+#include "entity.h"
 #include "player.h"
 
 #define MAP_MIN_SIZE 5
 #define MAP_SIZE_RANGE 26
 
+#define ACTION_STAMINA_COST 1
 #define FLOOR_STAMINA_COST 5
 #define MAP_SKETCH_STAMINA_COST 5
 #define FLOOR_TIME_COST 1
@@ -15,6 +17,8 @@ enum CellType {
   CELL_EMPTY = '.',
   CELL_TREE = 'T',
   CELL_ROCK = 'R',
+  CELL_HEAL = '+',
+  CELL_MONSTER = 'M',
   CELL_CAMP = '^',
   CELL_HERO = '@',
   CELL_FOG = '?'
@@ -47,12 +51,14 @@ typedef struct {
   int is_mapped;
 } MapInfo;
 
-typedef struct {
+typedef struct Map {
   char **grid;
   int width;
   int height;
-  int floor;
+  int level_depth;
   MapInfo info;
+  Entity *entities;
+  int entity_count;
   int camp_x;
   int camp_y;
   int scream_x;
@@ -62,11 +68,11 @@ typedef struct {
 } Map;
 
 // Создание и удаление карты
-Map *create_map(int floor_num);
+Map *create_map(int level_depth);
 void free_map(Map *map);
 
 // Отображение и логика приключения
 void print_map(const Map *map, const Player *player);
-void travel(Player *player);
+void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]);
 
 #endif

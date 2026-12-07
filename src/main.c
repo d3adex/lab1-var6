@@ -70,7 +70,7 @@ static void handle_menu_choice(int choice, Player **player,
     player_save_diary(*player, item_names);
     break;
   case MENU_ADVENTURE:
-    travel(*player);
+    travel(*player, item_names);
     break;
   case MENU_CRAFT:
     player_check_recipes(*player, item_names);

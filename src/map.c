@@ -87,8 +87,24 @@ static int random_free_cell(const Map *map, int *cell_x, int *cell_y) {
   return 0;
 }
 
-// Динамическое создание карты и её сетки
-Map *create_map(int floor_num) {
+// Случайный выбор типа сущности (35% дерево, 35% камень, 12% лечение, 18%
+// монстр)
+static enum EntityType pick_entity_type(void) {
+  int roll = rand() % 100;
+  if (roll < 35) {
+    return ENT_TREE;
+  }
+  if (roll < 70) {
+    return ENT_ROCK;
+  }
+  if (roll < 82) {
+    return ENT_HEAL;
+  }
+  return ENT_MONSTER;
+}
+
+// Динамическое создание карты, её сетки и массива сущностей
+Map *create_map(int level_depth) {
   Map *map = malloc(sizeof(Map));
   if (map == NULL) {
     return NULL;
@@ -96,8 +112,11 @@ Map *create_map(int floor_num) {
 
   map->width = rand() % MAP_SIZE_RANGE + MAP_MIN_SIZE;
   map->height = rand() % MAP_SIZE_RANGE + MAP_MIN_SIZE;
-  map->floor = floor_num;
+  map->level_depth = level_depth;
   map->info = generate_map_info();
+  map->grid = NULL;
+  map->entities = NULL;
+  map->entity_count = 0;
 
   map->grid = malloc(map->height * sizeof(char *));
   if (map->grid == NULL) {
@@ -105,7 +124,6 @@ Map *create_map(int floor_num) {
     return NULL;
   }
 
-  int free_cells = 0;
   for (int y = 0; y < map->height; y++) {
     map->grid[y] = malloc(map->width + 1);
     if (map->grid[y] == NULL) {
@@ -113,30 +131,47 @@ Map *create_map(int floor_num) {
       free_map(map);
       return NULL;
     }
-
     for (int x = 0; x < map->width; x++) {
-      if (rand() % 100 < map->info.obstacle_chance) {
-        map->grid[y][x] = (rand() % 2 == 0) ? CELL_TREE : CELL_ROCK;
-      } else {
-        map->grid[y][x] = CELL_EMPTY;
-        free_cells++;
-      }
+      map->grid[y][x] = CELL_EMPTY;
     }
     map->grid[y][map->width] = '\0';
   }
 
-  // Гарантируем минимум 2 свободные клетки
-  for (int y = 0; y < map->height && free_cells < 2; y++) {
-    for (int x = 0; x < map->width && free_cells < 2; x++) {
-      if (map->grid[y][x] != CELL_EMPTY) {
-        map->grid[y][x] = CELL_EMPTY;
-        free_cells++;
-      }
-    }
-  }
-
+  // Размещаем лагерь
   random_free_cell(map, &map->camp_x, &map->camp_y);
   map->grid[map->camp_y][map->camp_x] = CELL_CAMP;
+
+  // Количество сущностей задаётся в процентах от площади карты
+  // (obstacle_chance)
+  int area = map->width * map->height;
+  int max_entities = area - 2; // минимум 1 свободная клетка помимо лагеря
+  int target_count = (area * map->info.obstacle_chance) / 100;
+  if (target_count < 1 && max_entities >= 1) {
+    target_count = 1;
+  }
+  if (target_count > max_entities) {
+    target_count = max_entities;
+  }
+
+  if (target_count > 0) {
+    map->entities = malloc(target_count * sizeof(Entity));
+    if (map->entities == NULL) {
+      free_map(map);
+      return NULL;
+    }
+
+    for (int i = 0; i < target_count; i++) {
+      int ex = 0, ey = 0;
+      if (!random_free_cell(map, &ex, &ey)) {
+        break;
+      }
+      enum EntityType type = pick_entity_type();
+      map->entities[map->entity_count] =
+          create_entity(type, ex, ey, level_depth);
+      map->grid[ey][ex] = map->entities[map->entity_count].symbol;
+      map->entity_count++;
+    }
+  }
 
   map->scream_x = -1;
   map->scream_y = -1;
@@ -146,10 +181,14 @@ Map *create_map(int floor_num) {
   return map;
 }
 
-// Освобождение памяти карты
+// Освобождение памяти карты и массива сущностей
 void free_map(Map *map) {
   if (map == NULL) {
     return;
+  }
+
+  if (map->entities != NULL) {
+    free(map->entities);
   }
 
   if (map->grid != NULL) {
@@ -166,11 +205,11 @@ void free_map(Map *map) {
 
 // Вывод строки состояния (HUD)
 static void print_hud(const Map *map, const Player *player) {
-  printf("\nHP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d (%s) | "
-         "Время: %02d:00\n",
+  printf("\nHP: %d/%d | Вын: %d/%d | АТК/ЗАЩ: %d/%d | Золото: %d | "
+         "Этаж: %d (%s) | %02d:00\n",
          player->hp, player->max_hp, player->stamina, player->max_stamina,
-         player->gold, map->floor, get_biome_name(map->info.biome),
-         player->hour);
+         player->attack, player->defense, player->gold, map->level_depth,
+         get_biome_name(map->info.biome), player->hour);
 }
 
 // Отрисовка карты с туманом войны
@@ -198,6 +237,10 @@ static int can_start_adventure(const Player *player) {
   if (!check_player_exists(player)) {
     return 0;
   }
+  if (player->hp <= 0) {
+    printf("Здоровье на нуле! Сначала выспитесь.\n");
+    return 0;
+  }
   if (player->stamina <= 0) {
     printf("Выносливость равна 0! Сначала отдохните.\n");
     return 0;
@@ -210,12 +253,17 @@ static int can_start_adventure(const Player *player) {
   return 1;
 }
 
-// Обработка обморока и эвакуации
+// Обработка обморока / поражения и эвакуации
 static void handle_faint(Map *map, Player *player) {
   int lost_gold = player->gold - (player->gold / 2);
   player->gold /= 2;
 
-  printf("\nВы упали без сил! Спасательная служба доставила вас домой.\n");
+  if (player->hp <= 0) {
+    printf("\nВы потеряли сознание от ран! Спасательная служба доставила вас "
+           "домой.\n");
+  } else {
+    printf("\nВы упали без сил! Спасательная служба доставила вас домой.\n");
+  }
   printf(
       "За услуги спасения забрали половину золота (-%d зол.). Осталось: %d\n",
       lost_gold, player->gold);
@@ -258,11 +306,11 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
   Map *old_map = *map_ptr;
   int old_w = old_map->width;
   int old_h = old_map->height;
-  int next_floor = old_map->floor + 1;
+  int next_depth = old_map->level_depth + 1;
 
   free_map(old_map);
 
-  Map *new_map = create_map(next_floor);
+  Map *new_map = create_map(next_depth);
   if (new_map == NULL) {
     *map_ptr = NULL;
     return 0;
@@ -282,7 +330,13 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
     player->x = (player->x < new_map->width) ? player->x : new_map->width / 2;
   }
 
+  // Освобождаем точку появления героя, если на ней сгенерировалась сущность
   if (new_map->grid[player->y][player->x] != CELL_CAMP) {
+    Entity *blocker = find_entity_at(new_map->entities, new_map->entity_count,
+                                     player->x, player->y);
+    if (blocker != NULL) {
+      blocker->is_alive = 0;
+    }
     new_map->grid[player->y][player->x] = CELL_EMPTY;
   }
 
@@ -293,21 +347,124 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
   }
   advance_time(&player->day, &player->hour, FLOOR_TIME_COST);
 
-  int reward =
-      BASE_GOLD_MULTIPLIER * new_map->floor * new_map->info.gold_multiplier;
+  int reward = BASE_GOLD_MULTIPLIER * new_map->level_depth *
+               new_map->info.gold_multiplier;
   player->gold += reward;
 
-  printf("Этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d золота.\n",
-         new_map->floor, get_biome_name(new_map->info.biome),
+  printf("Этаж %d (%s, шаг: %d вын., золото: x%d, сущностей: %d). "
+         "Награда: +%d золота.\n",
+         new_map->level_depth, get_biome_name(new_map->info.biome),
          new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
-         reward);
+         new_map->entity_count, reward);
 
   *map_ptr = new_map;
   return 1;
 }
 
+// Взаимодействие героя с сущностью (добыча, лечение, бой)
+static void
+interact_with_entity(Map *map, Player *player, Entity *ent,
+                     char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
+  switch (ent->type) {
+  case ENT_TREE:
+  case ENT_ROCK: {
+    player->stamina -= ACTION_STAMINA_COST;
+    if (player->stamina < 0) {
+      player->stamina = 0;
+    }
+
+    ent->hp -= player->attack;
+    if (ent->hp > 0) {
+      printf("Вы ударили %s (-%d прочности). Осталось: %d/%d\n",
+             get_entity_name(ent->type), player->attack, ent->hp, ent->max_hp);
+    } else {
+      ent->is_alive = 0;
+      map->grid[ent->y][ent->x] = CELL_EMPTY;
+
+      int slot = add_item_to_inventory(player, ent->drop_item_id);
+      if (slot != -1) {
+        printf("%s добыто! Получен предмет [%d] (%s) -> слот %d.\n",
+               get_entity_name(ent->type), ent->drop_item_id,
+               item_names[ent->drop_item_id], slot);
+      } else {
+        printf("%s добыто, но рюкзак полон! Предмет (%s) потерян.\n",
+               get_entity_name(ent->type), item_names[ent->drop_item_id]);
+      }
+    }
+    break;
+  }
+
+  case ENT_HEAL: {
+    player->x = ent->x;
+    player->y = ent->y;
+
+    int old_hp = player->hp;
+    int old_stamina = player->stamina;
+
+    player->hp += ent->heal_hp;
+    if (player->hp > player->max_hp) {
+      player->hp = player->max_hp;
+    }
+    player->stamina += ent->heal_stamina;
+    if (player->stamina > player->max_stamina) {
+      player->stamina = player->max_stamina;
+    }
+
+    ent->is_alive = 0;
+    map->grid[ent->y][ent->x] = CELL_EMPTY;
+
+    printf("Вы использовали %s: +%d HP, +%d выносливости!\n",
+           get_entity_name(ent->type), player->hp - old_hp,
+           player->stamina - old_stamina);
+    break;
+  }
+
+  case ENT_MONSTER: {
+    player->stamina -= ACTION_STAMINA_COST;
+    if (player->stamina < 0) {
+      player->stamina = 0;
+    }
+
+    int dmg_to_monster = player->attack - ent->defense;
+    if (dmg_to_monster < 1) {
+      dmg_to_monster = 1;
+    }
+    ent->hp -= dmg_to_monster;
+
+    if (ent->hp <= 0) {
+      ent->is_alive = 0;
+      map->grid[ent->y][ent->x] = CELL_EMPTY;
+      player->gold += ent->gold_reward;
+      printf("Вы нанесли %d урона и победили монстра! Награда: +%d золота.\n",
+             dmg_to_monster, ent->gold_reward);
+    } else {
+      printf("Вы ударили монстра на %d урона (HP монстра: %d/%d, АТК: %d, "
+             "ЗАЩ: %d).\n",
+             dmg_to_monster, ent->hp, ent->max_hp, ent->attack, ent->defense);
+
+      int dmg_to_player = ent->attack - player->defense;
+      if (dmg_to_player < 1) {
+        dmg_to_player = 1;
+      }
+      player->hp -= dmg_to_player;
+      if (player->hp < 0) {
+        player->hp = 0;
+      }
+      printf("Монстр контратаковал! Вы получили %d урона (HP: %d/%d).\n",
+             dmg_to_player, player->hp, player->max_hp);
+    }
+    break;
+  }
+  }
+
+  if (map->scream_steps > 0) {
+    map->scream_steps--;
+  }
+}
+
 // Шаг героя по карте
-static int move_hero(Map **map_ptr, Player *player, int dx, int dy) {
+static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
+                     char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
   Map *map = *map_ptr;
   int next_x = player->x + dx;
   int next_y = player->y + dy;
@@ -317,8 +474,10 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy) {
     return switch_to_new_floor(map_ptr, player, next_x, next_y);
   }
 
-  if (map->grid[next_y][next_x] == CELL_TREE ||
-      map->grid[next_y][next_x] == CELL_ROCK) {
+  Entity *target =
+      find_entity_at(map->entities, map->entity_count, next_x, next_y);
+  if (target != NULL) {
+    interact_with_entity(map, player, target, item_names);
     return 1;
   }
 
@@ -365,7 +524,7 @@ static enum Direction parse_command(char cmd) {
 }
 
 // Главный цикл приключения
-void travel(Player *player) {
+void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
   if (!can_start_adventure(player)) {
     return;
   }
@@ -378,15 +537,15 @@ void travel(Player *player) {
   player->x = map->camp_x;
   player->y = map->camp_y;
 
-  printf("Вы вошли в локацию: %s (шаг: %d вын., множитель золота: x%d).\n",
+  printf("Вы вошли в локацию: %s (шаг: %d вын., золото: x%d, сущностей: %d).\n",
          get_biome_name(map->info.biome), map->info.step_stamina_cost,
-         map->info.gold_multiplier);
+         map->info.gold_multiplier, map->entity_count);
 
   while (1) {
     print_hud(map, player);
     print_map(map, player);
-    printf("WASD - шаг, R - осмотреться, M - зарисовать (5 вын.), Q - выход "
-           "('^') > ");
+    printf("WASD - шаг/действие (T,R - добыть, + - лечение, M - бой), "
+           "R - осмотреться, M - зарисовать, Q - выход ('^') > ");
 
     char raw_cmd;
     if (!input_char(&raw_cmd)) {
@@ -425,13 +584,13 @@ void travel(Player *player) {
         continue;
       }
 
-      if (!move_hero(&map, player, dx, dy)) {
+      if (!move_hero(&map, player, dx, dy, item_names)) {
         return;
       }
     }
 
-    // Проверка на обморок (кончилась выносливость или наступило 02:00 ночи)
-    if (player->stamina <= 0 || player->hour == NIGHT_HOUR) {
+    // Проверка на поражение/обморок (HP == 0, выносливость == 0 или 02:00 ночи)
+    if (player->hp <= 0 || player->stamina <= 0 || player->hour == NIGHT_HOUR) {
       handle_faint(map, player);
       return;
     }

@@ -9,6 +9,7 @@ add_executable(main
     src/player.c
     src/map.c
     src/utils.c
+    src/entity.c
 )
 
 target_include_directories(main PRIVATE src)

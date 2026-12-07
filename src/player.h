@@ -6,14 +6,18 @@
 #define START_HP 100
 #define START_STAMINA 50
 #define START_GOLD 0
+#define START_ATTACK 5
+#define START_DEFENSE 2
 #define MAP_SELL_PRICE 25
 
-typedef struct {
+typedef struct Player {
   char name[MAX_NAME_LEN + 1];
   int hp;
   int max_hp;
   int stamina;
   int max_stamina;
+  int attack;
+  int defense;
   int gold;
   int sketched_maps;
   int x;
@@ -37,6 +41,7 @@ void manage_time_menu(Player *player);
 void sell_sketched_maps(Player *player);
 
 // Инвентарь
+int add_item_to_inventory(Player *player, int item_id);
 void check_inventory(const Player *player,
                      char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]);
 void put_item_in_slot(Player *player,
