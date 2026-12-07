@@ -1,10 +1,17 @@
 #ifndef ENTITY_H
 #define ENTITY_H
 
+#include "player.h"
+
 #define DEPTH_SCALE_MULTIPLIER 1.25
+#define ACTION_STAMINA_COST 2
 
 #define ITEM_ID_WOOD 1
 #define ITEM_ID_STONE 2
+
+#define MONSTER_DROP_CHANCE 50
+#define TROPHY_ID_MIN 3
+#define TROPHY_ID_MAX 9
 
 #define BASE_TREE_HP 10
 #define BASE_ROCK_HP 15
@@ -38,5 +45,7 @@ typedef struct Entity {
 Entity create_entity(enum EntityType type, int x, int y, int level_depth);
 Entity *find_entity_at(Entity *entities, int count, int x, int y);
 const char *get_entity_name(enum EntityType type);
+void interact_with_entity(Player *player, Entity *ent,
+                          char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]);
 
 #endif

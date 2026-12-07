@@ -261,12 +261,28 @@ static void handle_faint(Map *map, Player *player) {
   if (player->hp <= 0) {
     printf("\nВы потеряли сознание от ран! Спасательная служба доставила вас "
            "домой.\n");
+  } else if (player->hour == NIGHT_HOUR) {
+    printf("\nНаступило %02d:00 ночи! Спасательная служба доставила вас "
+           "домой.\n",
+           NIGHT_HOUR);
   } else {
     printf("\nВы упали без сил! Спасательная служба доставила вас домой.\n");
   }
   printf(
       "За услуги спасения забрали половину золота (-%d зол.). Осталось: %d\n",
       lost_gold, player->gold);
+
+  // Пробуждение дома на следующее утро
+  if (player->hour >= START_HOUR) {
+    player->day += 1;
+  }
+  player->hour = START_HOUR;
+  player->hp = player->max_hp;
+  player->stamina = player->max_stamina;
+
+  printf("Вы проснулись дома на следующее утро (День %d, %02d:00). "
+         "Здоровье и выносливость восстановлены!\n",
+         player->day, player->hour);
 
   free_map(map);
 }
@@ -361,106 +377,6 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
   return 1;
 }
 
-// Взаимодействие героя с сущностью (добыча, лечение, бой)
-static void
-interact_with_entity(Map *map, Player *player, Entity *ent,
-                     char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
-  switch (ent->type) {
-  case ENT_TREE:
-  case ENT_ROCK: {
-    player->stamina -= ACTION_STAMINA_COST;
-    if (player->stamina < 0) {
-      player->stamina = 0;
-    }
-
-    ent->hp -= player->attack;
-    if (ent->hp > 0) {
-      printf("Вы ударили %s (-%d прочности). Осталось: %d/%d\n",
-             get_entity_name(ent->type), player->attack, ent->hp, ent->max_hp);
-    } else {
-      ent->is_alive = 0;
-      map->grid[ent->y][ent->x] = CELL_EMPTY;
-
-      int slot = add_item_to_inventory(player, ent->drop_item_id);
-      if (slot != -1) {
-        printf("%s добыто! Получен предмет [%d] (%s) -> слот %d.\n",
-               get_entity_name(ent->type), ent->drop_item_id,
-               item_names[ent->drop_item_id], slot);
-      } else {
-        printf("%s добыто, но рюкзак полон! Предмет (%s) потерян.\n",
-               get_entity_name(ent->type), item_names[ent->drop_item_id]);
-      }
-    }
-    break;
-  }
-
-  case ENT_HEAL: {
-    player->x = ent->x;
-    player->y = ent->y;
-
-    int old_hp = player->hp;
-    int old_stamina = player->stamina;
-
-    player->hp += ent->heal_hp;
-    if (player->hp > player->max_hp) {
-      player->hp = player->max_hp;
-    }
-    player->stamina += ent->heal_stamina;
-    if (player->stamina > player->max_stamina) {
-      player->stamina = player->max_stamina;
-    }
-
-    ent->is_alive = 0;
-    map->grid[ent->y][ent->x] = CELL_EMPTY;
-
-    printf("Вы использовали %s: +%d HP, +%d выносливости!\n",
-           get_entity_name(ent->type), player->hp - old_hp,
-           player->stamina - old_stamina);
-    break;
-  }
-
-  case ENT_MONSTER: {
-    player->stamina -= ACTION_STAMINA_COST;
-    if (player->stamina < 0) {
-      player->stamina = 0;
-    }
-
-    int dmg_to_monster = player->attack - ent->defense;
-    if (dmg_to_monster < 1) {
-      dmg_to_monster = 1;
-    }
-    ent->hp -= dmg_to_monster;
-
-    if (ent->hp <= 0) {
-      ent->is_alive = 0;
-      map->grid[ent->y][ent->x] = CELL_EMPTY;
-      player->gold += ent->gold_reward;
-      printf("Вы нанесли %d урона и победили монстра! Награда: +%d золота.\n",
-             dmg_to_monster, ent->gold_reward);
-    } else {
-      printf("Вы ударили монстра на %d урона (HP монстра: %d/%d, АТК: %d, "
-             "ЗАЩ: %d).\n",
-             dmg_to_monster, ent->hp, ent->max_hp, ent->attack, ent->defense);
-
-      int dmg_to_player = ent->attack - player->defense;
-      if (dmg_to_player < 1) {
-        dmg_to_player = 1;
-      }
-      player->hp -= dmg_to_player;
-      if (player->hp < 0) {
-        player->hp = 0;
-      }
-      printf("Монстр контратаковал! Вы получили %d урона (HP: %d/%d).\n",
-             dmg_to_player, player->hp, player->max_hp);
-    }
-    break;
-  }
-  }
-
-  if (map->scream_steps > 0) {
-    map->scream_steps--;
-  }
-}
 
 // Шаг героя по карте
 static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
@@ -477,7 +393,13 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
   Entity *target =
       find_entity_at(map->entities, map->entity_count, next_x, next_y);
   if (target != NULL) {
-    interact_with_entity(map, player, target, item_names);
+    interact_with_entity(player, target, item_names);
+    if (!target->is_alive) {
+      map->grid[next_y][next_x] = CELL_EMPTY;
+    }
+    if (map->scream_steps > 0) {
+      map->scream_steps--;
+    }
     return 1;
   }
 
