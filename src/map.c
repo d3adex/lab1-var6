@@ -87,8 +87,7 @@ static int random_free_cell(const Map *map, int *cell_x, int *cell_y) {
   return 0;
 }
 
-// Случайный выбор типа сущности (35% дерево, 35% камень, 12% лечение, 18%
-// монстр)
+// Случайный выбор типа сущности (35% дерево, 35% камень, 12% лечение, 18% монстр)
 static enum EntityType pick_entity_type(void) {
   int roll = rand() % 100;
   if (roll < 35) {
@@ -141,10 +140,9 @@ Map *create_map(int level_depth) {
   random_free_cell(map, &map->camp_x, &map->camp_y);
   map->grid[map->camp_y][map->camp_x] = CELL_CAMP;
 
-  // Количество сущностей задаётся в процентах от площади карты
-  // (obstacle_chance)
+  // Количество сущностей в процентах от площади карты
   int area = map->width * map->height;
-  int max_entities = area - 2; // минимум 1 свободная клетка помимо лагеря
+  int max_entities = area - 2;
   int target_count = (area * map->info.obstacle_chance) / 100;
   if (target_count < 1 && max_entities >= 1) {
     target_count = 1;
@@ -203,17 +201,20 @@ void free_map(Map *map) {
   printf("Память структуры по адресу %p освобождена\n", (void *)addr);
 }
 
-// Вывод строки состояния (HUD)
-static void print_hud(const Map *map, const Player *player) {
-  printf("\nHP: %d/%d | Вын: %d/%d | АТК/ЗАЩ: %d/%d | Золото: %d | "
+// Вывод HUD и последнего события под картой
+static void print_hud(const Map *map, const Player *player,
+                      const AdventureLog *log) {
+  printf("HP: %d/%d | Вын: %d/%d | АТК/ЗАЩ: %d/%d | Золото: %d | "
          "Этаж: %d (%s) | %02d:00\n",
          player->hp, player->max_hp, player->stamina, player->max_stamina,
          player->attack, player->defense, player->gold, map->level_depth,
          get_biome_name(map->info.biome), player->hour);
+  printf("Последнее событие: %s\n", log->last_event);
 }
 
-// Отрисовка карты с туманом войны
+// Отрисовка карты с туманом
 void print_map(const Map *map, const Player *player) {
+  putchar('\n');
   for (int y = 0; y < map->height; y++) {
     for (int x = 0; x < map->width; x++) {
       int dx = x - map->scream_x;
@@ -253,24 +254,30 @@ static int can_start_adventure(const Player *player) {
   return 1;
 }
 
-// Обработка обморока / поражения и эвакуации
-static void handle_faint(Map *map, Player *player) {
+// Обработка обморока / поражения и экстренной эвакуации
+static void handle_faint(Map *map, Player *player, const AdventureLog *log) {
   int lost_gold = player->gold - (player->gold / 2);
   player->gold /= 2;
 
+  printf("\nПоследнее событие: %s\n", log->last_event);
+
   if (player->hp <= 0) {
-    printf("\nВы потеряли сознание от ран! Спасательная служба доставила вас "
+    printf("Вы потеряли сознание от ран! Спасательная служба доставила вас "
            "домой.\n");
   } else if (player->hour == NIGHT_HOUR) {
-    printf("\nНаступило %02d:00 ночи! Спасательная служба доставила вас "
-           "домой.\n",
+    printf("Наступило %02d:00 ночи! Спасательная служба доставила вас домой.\n",
            NIGHT_HOUR);
   } else {
-    printf("\nВы упали без сил! Спасательная служба доставила вас домой.\n");
+    printf("Вы упали без сил! Спасательная служба доставила вас домой.\n");
   }
   printf(
       "За услуги спасения забрали половину золота (-%d зол.). Осталось: %d\n",
       lost_gold, player->gold);
+
+  // Запись отчёта о походе до перевода даты на следующее утро
+  save_adventure_report(player->name, player->day, map->level_depth,
+                        log->resources_gathered, log->monsters_defeated,
+                        "Экстренная эвакуация (Обморок)");
 
   // Пробуждение дома на следующее утро
   if (player->hour >= START_HOUR) {
@@ -287,24 +294,30 @@ static void handle_faint(Map *map, Player *player) {
   free_map(map);
 }
 
-// Активация крика (подсветка области вокруг героя)
-static void activate_scream(Map *map, const Player *player) {
+// Активация крика
+static void activate_scream(Map *map, const Player *player, AdventureLog *log) {
   map->scream_x = player->x;
   map->scream_y = player->y;
   map->scream_radius = rand() % 3 + 5;
   map->scream_steps = rand() % 2 + 2;
+
+  snprintf(log->last_event, sizeof(log->last_event),
+           "Вы осмотрелись вокруг (радиус %d, на %d ход.).", map->scream_radius,
+           map->scream_steps);
 }
 
-// Зарисовка текущего этажа за 5 ед. выносливости
-static void sketch_current_floor(Map *map, Player *player) {
+// Зарисовка текущего этажа
+static void sketch_current_floor(Map *map, Player *player, AdventureLog *log) {
   if (map->info.is_mapped) {
-    printf("Этот этаж уже зарисован!\n");
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Этот этаж уже зарисован!");
     return;
   }
 
   if (player->stamina < MAP_SKETCH_STAMINA_COST) {
-    printf("Недостаточно выносливости для зарисовки карты (нужно %d ед.)!\n",
-           MAP_SKETCH_STAMINA_COST);
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Недостаточно выносливости для зарисовки карты (нужно %d ед.)!",
+             MAP_SKETCH_STAMINA_COST);
     return;
   }
 
@@ -312,13 +325,14 @@ static void sketch_current_floor(Map *map, Player *player) {
   map->info.is_mapped = 1;
   player->sketched_maps++;
 
-  printf("Вы зарисовали этаж (%s)! Карт с собой: %d\n",
-         get_biome_name(map->info.biome), player->sketched_maps);
+  snprintf(log->last_event, sizeof(log->last_event),
+           "Вы зарисовали этаж (%s)! Карт с собой: %d.",
+           get_biome_name(map->info.biome), player->sketched_maps);
 }
 
 // Переход на новый этаж / участок карты
 static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
-                               int next_y) {
+                               int next_y, AdventureLog *log) {
   Map *old_map = *map_ptr;
   int old_w = old_map->width;
   int old_h = old_map->height;
@@ -367,33 +381,34 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
                new_map->info.gold_multiplier;
   player->gold += reward;
 
-  printf("Этаж %d (%s, шаг: %d вын., золото: x%d, сущностей: %d). "
-         "Награда: +%d золота.\n",
-         new_map->level_depth, get_biome_name(new_map->info.biome),
-         new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
-         new_map->entity_count, reward);
+  snprintf(log->last_event, sizeof(log->last_event),
+           "Переход на этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d "
+           "золота.",
+           new_map->level_depth, get_biome_name(new_map->info.biome),
+           new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
+           reward);
 
   *map_ptr = new_map;
   return 1;
 }
 
-
 // Шаг героя по карте
 static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
-                     char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
+                     char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN],
+                     AdventureLog *log) {
   Map *map = *map_ptr;
   int next_x = player->x + dx;
   int next_y = player->y + dy;
 
   if (next_x < 0 || next_x >= map->width || next_y < 0 ||
       next_y >= map->height) {
-    return switch_to_new_floor(map_ptr, player, next_x, next_y);
+    return switch_to_new_floor(map_ptr, player, next_x, next_y, log);
   }
 
   Entity *target =
       find_entity_at(map->entities, map->entity_count, next_x, next_y);
   if (target != NULL) {
-    interact_with_entity(player, target, item_names);
+    interact_with_entity(player, target, item_names, log);
     if (!target->is_alive) {
       map->grid[next_y][next_x] = CELL_EMPTY;
     }
@@ -413,6 +428,9 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
   if (map->scream_steps > 0) {
     map->scream_steps--;
   }
+
+  snprintf(log->last_event, sizeof(log->last_event),
+           "Вы сделали шаг (-%d вын.).", map->info.step_stamina_cost);
   return 1;
 }
 
@@ -459,13 +477,15 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
   player->x = map->camp_x;
   player->y = map->camp_y;
 
-  printf("Вы вошли в локацию: %s (шаг: %d вын., золото: x%d, сущностей: %d).\n",
-         get_biome_name(map->info.biome), map->info.step_stamina_cost,
-         map->info.gold_multiplier, map->entity_count);
+  AdventureLog log = {0};
+  snprintf(log.last_event, sizeof(log.last_event),
+           "Вы вошли в локацию: %s (шаг: %d вын., золото: x%d, сущностей: %d).",
+           get_biome_name(map->info.biome), map->info.step_stamina_cost,
+           map->info.gold_multiplier, map->entity_count);
 
   while (1) {
-    print_hud(map, player);
     print_map(map, player);
+    print_hud(map, player, &log);
     printf("WASD - шаг/действие (T,R - добыть, + - лечение, M - бой), "
            "R - осмотреться, M - зарисовать, Q - выход ('^') > ");
 
@@ -478,20 +498,24 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
     if (dir == DIR_QUIT) {
       if (player->x == map->camp_x && player->y == map->camp_y) {
         printf("Вы благополучно вернулись домой с %d золота!\n", player->gold);
+        save_adventure_report(player->name, player->day, map->level_depth,
+                              log.resources_gathered, log.monsters_defeated,
+                              "Успешное возвращение");
         free_map(map);
         return;
       }
-      printf("Выйти можно только с клетки лагеря ('^')!\n");
+      snprintf(log.last_event, sizeof(log.last_event),
+               "Выйти можно только с клетки лагеря ('^')!");
       continue;
     }
 
     if (dir == DIR_SCREAM) {
-      activate_scream(map, player);
+      activate_scream(map, player, &log);
       continue;
     }
 
     if (dir == DIR_SKETCH) {
-      sketch_current_floor(map, player);
+      sketch_current_floor(map, player, &log);
     } else {
       int dx = 0, dy = 0;
       if (dir == DIR_UP) {
@@ -503,17 +527,19 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
       } else if (dir == DIR_RIGHT) {
         dx = 1;
       } else {
+        snprintf(log.last_event, sizeof(log.last_event),
+                 "Неизвестная команда.");
         continue;
       }
 
-      if (!move_hero(&map, player, dx, dy, item_names)) {
+      if (!move_hero(&map, player, dx, dy, item_names, &log)) {
         return;
       }
     }
 
     // Проверка на поражение/обморок (HP == 0, выносливость == 0 или 02:00 ночи)
     if (player->hp <= 0 || player->stamina <= 0 || player->hour == NIGHT_HOUR) {
-      handle_faint(map, player);
+      handle_faint(map, player, &log);
       return;
     }
   }

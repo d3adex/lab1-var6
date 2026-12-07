@@ -5,6 +5,7 @@
 
 #define DEPTH_SCALE_MULTIPLIER 1.25
 #define ACTION_STAMINA_COST 2
+#define EVENT_LOG_LEN 256
 
 #define ITEM_ID_WOOD 1
 #define ITEM_ID_STONE 2
@@ -42,10 +43,17 @@ typedef struct Entity {
   int is_alive;
 } Entity;
 
+typedef struct AdventureLog {
+  int resources_gathered;
+  int monsters_defeated;
+  char last_event[EVENT_LOG_LEN];
+} AdventureLog;
+
 Entity create_entity(enum EntityType type, int x, int y, int level_depth);
 Entity *find_entity_at(Entity *entities, int count, int x, int y);
 const char *get_entity_name(enum EntityType type);
 void interact_with_entity(Player *player, Entity *ent,
-                          char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]);
+                          char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN],
+                          AdventureLog *log);
 
 #endif

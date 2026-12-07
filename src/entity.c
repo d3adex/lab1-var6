@@ -87,7 +87,8 @@ const char *get_entity_name(enum EntityType type) {
 }
 
 void interact_with_entity(Player *player, Entity *ent,
-                          char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
+                          char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN],
+                          AdventureLog *log) {
   switch (ent->type) {
   case ENT_TREE:
   case ENT_ROCK: {
@@ -98,19 +99,24 @@ void interact_with_entity(Player *player, Entity *ent,
 
     ent->hp -= player->attack;
     if (ent->hp > 0) {
-      printf("Вы ударили %s (-%d прочности). Осталось: %d/%d\n",
-             get_entity_name(ent->type), player->attack, ent->hp, ent->max_hp);
+      snprintf(log->last_event, sizeof(log->last_event),
+               "Вы ударили %s (-%d прочности, осталось %d/%d).",
+               get_entity_name(ent->type), player->attack, ent->hp,
+               ent->max_hp);
     } else {
       ent->is_alive = 0;
 
       int slot = add_item_to_inventory(player, ent->drop_item_id);
       if (slot != -1) {
+        log->resources_gathered++;
         const char *verb = (ent->type == ENT_TREE) ? "разрубили" : "разбили";
-        printf("Вы %s объект и получили: %s! (слот %d)\n", verb,
-               item_names[ent->drop_item_id], slot);
+        snprintf(log->last_event, sizeof(log->last_event),
+                 "Вы %s объект и получили: %s! (слот %d)", verb,
+                 item_names[ent->drop_item_id], slot);
       } else {
-        printf("Рюкзак полон! Предмет (%s) пропал.\n",
-               item_names[ent->drop_item_id]);
+        snprintf(log->last_event, sizeof(log->last_event),
+                 "Рюкзак полон! Предмет (%s) пропал.",
+                 item_names[ent->drop_item_id]);
       }
     }
     break;
@@ -134,9 +140,10 @@ void interact_with_entity(Player *player, Entity *ent,
 
     ent->is_alive = 0;
 
-    printf("Вы собрали %s: +%d HP, +%d выносливости!\n",
-           get_entity_name(ent->type), player->hp - old_hp,
-           player->stamina - old_stamina);
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Вы собрали %s: +%d HP, +%d выносливости.",
+             get_entity_name(ent->type), player->hp - old_hp,
+             player->stamina - old_stamina);
     break;
   }
 
@@ -151,32 +158,38 @@ void interact_with_entity(Player *player, Entity *ent,
 
     if (ent->hp <= 0) {
       ent->is_alive = 0;
+      log->monsters_defeated++;
       player->gold += ent->gold_reward;
-      printf("Вы нанесли %d урона и победили монстра! Награда: +%d золота.\n",
-             dmg_to_monster, ent->gold_reward);
 
       if (rand() % 100 < MONSTER_DROP_CHANCE) {
         int slot = add_item_to_inventory(player, ent->drop_item_id);
         if (slot != -1) {
-          printf("Трофей с монстра: %s! (слот %d)\n",
-                 item_names[ent->drop_item_id], slot);
+          snprintf(log->last_event, sizeof(log->last_event),
+                   "Монстр повержен (-%d HP)! +%d зол., трофей: %s (слот %d).",
+                   dmg_to_monster, ent->gold_reward,
+                   item_names[ent->drop_item_id], slot);
         } else {
-          printf("Рюкзак полон! Трофей (%s) пропал.\n",
-                 item_names[ent->drop_item_id]);
+          snprintf(log->last_event, sizeof(log->last_event),
+                   "Монстр повержен (-%d HP)! +%d зол. Рюкзак полон, трофей "
+                   "(%s) пропал.",
+                   dmg_to_monster, ent->gold_reward,
+                   item_names[ent->drop_item_id]);
         }
+      } else {
+        snprintf(log->last_event, sizeof(log->last_event),
+                 "Монстр повержен (-%d HP)! Награда: +%d золота.",
+                 dmg_to_monster, ent->gold_reward);
       }
     } else {
-      printf("Вы ударили монстра на %d урона (HP монстра: %d/%d, АТК: %d, "
-             "ЗАЩ: %d).\n",
-             dmg_to_monster, ent->hp, ent->max_hp, ent->attack, ent->defense);
-
       int dmg_to_player = calc_damage(ent->attack, player->defense);
       player->hp -= dmg_to_player;
       if (player->hp < 0) {
         player->hp = 0;
       }
-      printf("Монстр контратаковал! Вы получили %d урона (HP: %d/%d).\n",
-             dmg_to_player, player->hp, player->max_hp);
+      snprintf(log->last_event, sizeof(log->last_event),
+               "Вы нанесли монстру %d урона (HP монстра: %d/%d). Монстр "
+               "контратаковал: -%d HP.",
+               dmg_to_monster, ent->hp, ent->max_hp, dmg_to_player);
     }
     break;
   }

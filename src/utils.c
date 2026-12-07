@@ -136,6 +136,28 @@ void save_to_diary(const char *player_name, int day, int hour, int hp,
   printf("Запись успешно добавлена в diary.txt!\n");
 }
 
+// Автоматическая дозапись краткого отчёта о походе в diary.txt
+void save_adventure_report(const char *player_name, int day, int level_depth,
+                           int resources_gathered, int monsters_defeated,
+                           const char *outcome) {
+  FILE *file = fopen(DATA_FILE("diary.txt"), "a");
+  if (file == NULL) {
+    printf("Не удалось открыть файл diary.txt\n");
+    return;
+  }
+
+  fprintf(file, "────────── Отчёт о походе ──────────\n");
+  fprintf(file, "Фермер:             %s\n", player_name);
+  fprintf(file, "Итог:               %s\n", outcome);
+  fprintf(file, "Завершён:           День %d, Этаж %d\n", day, level_depth);
+  fprintf(file, "Добыто ресурсов:    %d\n", resources_gathered);
+  fprintf(file, "Побеждено монстров: %d\n", monsters_defeated);
+  fprintf(file, "────────────────────────────────────\n\n");
+
+  fclose(file);
+  printf("Отчёт о походе добавлен в diary.txt!\n");
+}
+
 // Проверка рецептов крафта по файлам input.txt и output.txt
 void check_crafting_recipes(const int *inventory, int inventory_size,
                             char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
