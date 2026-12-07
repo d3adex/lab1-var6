@@ -14,6 +14,9 @@
 #define TROPHY_ID_MIN 3
 #define TROPHY_ID_MAX 9
 
+#define RARE_TROPHY_ID_MIN 8
+#define RARE_TROPHY_ID_MAX 9
+
 #define BASE_TREE_HP 10
 #define BASE_ROCK_HP 15
 
@@ -26,6 +29,7 @@
 #define BASE_MONSTER_GOLD 8
 
 #define BOSS_STAT_MULTIPLIER 3
+#define BOSS_GOLD_MULTIPLIER 5
 
 enum EntityType {
   ENT_TREE = 0,

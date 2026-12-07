@@ -20,6 +20,7 @@ enum CellType {
   CELL_HEAL = '+',
   CELL_MONSTER = 'M',
   CELL_BOSS = 'B',
+  CELL_GATE = 'X',
   CELL_CAMP = '^',
   CELL_HERO = '@',
   CELL_FOG = '?'
@@ -62,6 +63,7 @@ typedef struct Map {
   int entity_count;
   int camp_x;
   int camp_y;
+  int is_locked;
   int scream_x;
   int scream_y;
   int scream_radius;

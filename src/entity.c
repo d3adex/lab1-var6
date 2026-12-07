@@ -58,10 +58,14 @@ Entity create_entity(enum EntityType type, int x, int y, int level_depth) {
     ent.symbol = 'B';
     ent.max_hp = scale_stat(BASE_MONSTER_HP, level_depth) * BOSS_STAT_MULTIPLIER;
     ent.hp = ent.max_hp;
-    ent.attack = scale_stat(BASE_MONSTER_ATTACK, level_depth) * BOSS_STAT_MULTIPLIER;
-    ent.defense = scale_stat(BASE_MONSTER_DEFENSE, level_depth) * BOSS_STAT_MULTIPLIER;
-    ent.gold_reward = scale_stat(BASE_MONSTER_GOLD, level_depth);
-    ent.drop_item_id = TROPHY_ID_MIN + rand() % (TROPHY_ID_MAX - TROPHY_ID_MIN + 1);
+    ent.attack =
+        scale_stat(BASE_MONSTER_ATTACK, level_depth) * BOSS_STAT_MULTIPLIER;
+    ent.defense =
+        scale_stat(BASE_MONSTER_DEFENSE, level_depth) * BOSS_STAT_MULTIPLIER;
+    ent.gold_reward =
+        scale_stat(BASE_MONSTER_GOLD, level_depth) * BOSS_GOLD_MULTIPLIER;
+    ent.drop_item_id = RARE_TROPHY_ID_MIN +
+                       rand() % (RARE_TROPHY_ID_MAX - RARE_TROPHY_ID_MIN + 1);
     break;
   }
 
@@ -174,19 +178,24 @@ void interact_with_entity(Player *player, Entity *ent,
       log->monsters_defeated++;
       player->gold += ent->gold_reward;
 
-      if (rand() % 100 < MONSTER_DROP_CHANCE) {
+      int is_boss = (ent->type == ENT_BOSS);
+      int got_drop = is_boss || (rand() % 100 < MONSTER_DROP_CHANCE);
+
+      if (got_drop) {
         int slot = add_item_to_inventory(player, ent->drop_item_id);
+        const char *trophy_label = is_boss ? "редкий трофей" : "трофей";
         if (slot != -1) {
           snprintf(log->last_event, sizeof(log->last_event),
-                   "%s повержен (-%d HP)! +%d зол., трофей: %s (слот %d).",
+                   "%s повержен (-%d HP)! +%d зол., %s: %s (слот %d).",
                    get_entity_name(ent->type), dmg_to_monster,
-                   ent->gold_reward, item_names[ent->drop_item_id], slot);
+                   ent->gold_reward, trophy_label,
+                   item_names[ent->drop_item_id], slot);
         } else {
           snprintf(log->last_event, sizeof(log->last_event),
-                   "%s повержен (-%d HP)! +%d зол. Рюкзак полон, трофей "
-                   "(%s) пропал.",
+                   "%s повержен (-%d HP)! +%d зол. Рюкзак полон, %s (%s) пропал.",
                    get_entity_name(ent->type), dmg_to_monster,
-                   ent->gold_reward, item_names[ent->drop_item_id]);
+                   ent->gold_reward, trophy_label,
+                   item_names[ent->drop_item_id]);
         }
       } else {
         snprintf(log->last_event, sizeof(log->last_event),

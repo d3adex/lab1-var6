@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 // Название биома для вывода на экран
 static const char *get_biome_name(enum Biome biome) {
@@ -87,6 +88,46 @@ static int random_free_cell(const Map *map, int *cell_x, int *cell_y) {
   return 0;
 }
 
+// Установка решётки (X) по всему периметру карты
+static void place_gate_border(Map *map) {
+  for (int x = 0; x < map->width; x++) {
+    map->grid[0][x] = CELL_GATE;
+    map->grid[map->height - 1][x] = CELL_GATE;
+  }
+  for (int y = 0; y < map->height; y++) {
+    map->grid[y][0] = CELL_GATE;
+    map->grid[y][map->width - 1] = CELL_GATE;
+  }
+  map->is_locked = 1;
+}
+
+// Снятие решётки (X) по всему периметру карты после победы над Боссом
+static void remove_gate_border(Map *map, AdventureLog *log) {
+  for (int x = 0; x < map->width; x++) {
+    if (map->grid[0][x] == CELL_GATE) {
+      map->grid[0][x] = CELL_EMPTY;
+    }
+    if (map->grid[map->height - 1][x] == CELL_GATE) {
+      map->grid[map->height - 1][x] = CELL_EMPTY;
+    }
+  }
+  for (int y = 0; y < map->height; y++) {
+    if (map->grid[y][0] == CELL_GATE) {
+      map->grid[y][0] = CELL_EMPTY;
+    }
+    if (map->grid[y][map->width - 1] == CELL_GATE) {
+      map->grid[y][map->width - 1] = CELL_EMPTY;
+    }
+  }
+  map->is_locked = 0;
+
+  size_t len = strlen(log->last_event);
+  if (len < sizeof(log->last_event) - 1) {
+    snprintf(log->last_event + len, sizeof(log->last_event) - len,
+             " Решётка (X) снята, путь открыт!");
+  }
+}
+
 // Случайный выбор типа сущности (35% дерево, 35% камень, 12% лечение, 18% монстр)
 static enum EntityType pick_entity_type(void) {
   int roll = rand() % 100;
@@ -116,6 +157,7 @@ Map *create_map(int level_depth) {
   map->grid = NULL;
   map->entities = NULL;
   map->entity_count = 0;
+  map->is_locked = 0;
 
   map->grid = malloc(map->height * sizeof(char *));
   if (map->grid == NULL) {
@@ -136,15 +178,19 @@ Map *create_map(int level_depth) {
     map->grid[y][map->width] = '\0';
   }
 
-  // Размещаем лагерь
+  int has_boss = (level_depth > 0 && level_depth % BOSS_FLOOR_INTERVAL == 0);
+  if (has_boss) {
+    place_gate_border(map);
+  }
+
+  // Размещаем лагерь (внутри периметра, если есть решётка)
   random_free_cell(map, &map->camp_x, &map->camp_y);
   map->grid[map->camp_y][map->camp_x] = CELL_CAMP;
 
-  // Количество сущностей в процентах от площади карты + босс на каждом 3-м этаже
-  int area = map->width * map->height;
+  // Количество сущностей в процентах от доступной площади карты
+  int area = has_boss ? (map->width - 2) * (map->height - 2)
+                      : map->width * map->height;
   int max_entities = area - 2;
-  int has_boss = (level_depth > 0 && level_depth % BOSS_FLOOR_INTERVAL == 0);
-
   int regular_count = (area * map->info.obstacle_chance) / 100;
   if (regular_count < 1 && max_entities >= 1) {
     regular_count = 1;
@@ -164,7 +210,6 @@ Map *create_map(int level_depth) {
       return NULL;
     }
 
-    // Генерация уникального Босса-Хранителя (B) на этажах 3, 6, 9...
     if (has_boss) {
       int bx = 0, by = 0;
       if (random_free_cell(map, &bx, &by)) {
@@ -172,10 +217,11 @@ Map *create_map(int level_depth) {
             create_entity(ENT_BOSS, bx, by, level_depth);
         map->grid[by][bx] = map->entities[map->entity_count].symbol;
         map->entity_count++;
+      } else {
+        map->is_locked = 0;
       }
     }
 
-    // Генерация остальных сущностей этажа
     for (int i = 0; i < regular_count; i++) {
       int ex = 0, ey = 0;
       if (!random_free_cell(map, &ex, &ey)) {
@@ -240,6 +286,8 @@ void print_map(const Map *map, const Player *player) {
 
       if (x == player->x && y == player->y) {
         putchar(CELL_HERO);
+      } else if (map->grid[y][x] == CELL_GATE) {
+        putchar(CELL_GATE);
       } else if (map->scream_steps > 0 &&
                  dx * dx + dy * dy <= map->scream_radius * map->scream_radius) {
         putchar(map->grid[y][x]);
@@ -378,6 +426,21 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
     player->x = (player->x < new_map->width) ? player->x : new_map->width / 2;
   }
 
+  // На этаже с решёткой сдвигаем героя на 1 клетку внутрь от периметра
+  if (new_map->is_locked) {
+    if (player->x <= 0) {
+      player->x = 1;
+    } else if (player->x >= new_map->width - 1) {
+      player->x = new_map->width - 2;
+    }
+
+    if (player->y <= 0) {
+      player->y = 1;
+    } else if (player->y >= new_map->height - 1) {
+      player->y = new_map->height - 2;
+    }
+  }
+
   // Освобождаем точку появления героя, если на ней сгенерировалась сущность
   if (new_map->grid[player->y][player->x] != CELL_CAMP) {
     Entity *blocker = find_entity_at(new_map->entities, new_map->entity_count,
@@ -408,11 +471,11 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
                new_map->info.gold_multiplier;
   player->gold += reward;
 
-  if (new_map->level_depth % BOSS_FLOOR_INTERVAL == 0) {
+  if (new_map->is_locked) {
     snprintf(log->last_event, sizeof(log->last_event),
-             "Этаж %d (%s, +%d зол.). Внимание: этаж охраняет Босс (B)!",
-             new_map->level_depth, get_biome_name(new_map->info.biome),
-             reward);
+             "Этаж %d (%s, +%d зол.). Этаж заперт решёткой (X) — победите "
+             "Босса (B)!",
+             new_map->level_depth, get_biome_name(new_map->info.biome), reward);
   } else {
     snprintf(log->last_event, sizeof(log->last_event),
              "Переход на этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d "
@@ -436,15 +499,30 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
 
   if (next_x < 0 || next_x >= map->width || next_y < 0 ||
       next_y >= map->height) {
+    if (map->is_locked) {
+      snprintf(log->last_event, sizeof(log->last_event),
+               "Выход с этажа заблокирован решёткой (X)! Победите Босса (B).");
+      return 1;
+    }
     return switch_to_new_floor(map_ptr, player, next_x, next_y, log);
+  }
+
+  if (map->grid[next_y][next_x] == CELL_GATE) {
+    snprintf(log->last_event, sizeof(log->last_event),
+             "Путь заблокирован решёткой (X)! Победите Босса (B).");
+    return 1;
   }
 
   Entity *target =
       find_entity_at(map->entities, map->entity_count, next_x, next_y);
   if (target != NULL) {
+    int was_boss = (target->type == ENT_BOSS);
     interact_with_entity(player, target, item_names, log);
     if (!target->is_alive) {
       map->grid[next_y][next_x] = CELL_EMPTY;
+      if (was_boss && map->is_locked) {
+        remove_gate_border(map, log);
+      }
     }
     if (map->scream_steps > 0) {
       map->scream_steps--;
@@ -520,8 +598,8 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
   while (1) {
     print_map(map, player);
     print_hud(map, player, &log);
-    printf("WASD - шаг/действие (T,R - добыть, + - лечение, M - бой), "
-           "R - осмотреться, M - зарисовать, Q - выход ('^') > ");
+    printf("(W|A|S|D) - шаг/действие, "
+           "(R) - осмотреться, (M) - зарисовать, (Q) - выход ('^') >>> ");
 
     char raw_cmd;
     if (!input_char(&raw_cmd)) {
