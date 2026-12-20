@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // Название биома для вывода на экран
 static const char *get_biome_name(enum Biome biome) {
@@ -398,11 +399,25 @@ static void sketch_current_floor(Map *map, Player *player, AdventureLog *log) {
 
 // Переход на новый этаж / участок карты
 static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
-                               int next_y, AdventureLog *log) {
+                               int next_y, AdventureLog *log,
+                               time_t *floor_start_time) {
   Map *old_map = *map_ptr;
   int old_w = old_map->width;
   int old_h = old_map->height;
-  int next_depth = old_map->level_depth + 1;
+  int prev_depth = old_map->level_depth;
+  int next_depth = prev_depth + 1;
+
+  // Замер реального времени прохождения этажа
+  time_t now = time(NULL);
+  int floor_sec = (int)difftime(now, *floor_start_time);
+  if (floor_sec < 0) {
+    floor_sec = 0;
+  }
+  if (player->stats.best_floor_time_sec == NO_FLOOR_RECORD ||
+      floor_sec < player->stats.best_floor_time_sec) {
+    player->stats.best_floor_time_sec = floor_sec;
+  }
+  *floor_start_time = now;
 
   free_map(old_map);
 
@@ -460,6 +475,11 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
     new_map->grid[player->y][player->x] = CELL_EMPTY;
   }
 
+  player->stats.total_steps++;
+  if (new_map->level_depth > player->stats.max_floor_reached) {
+    player->stats.max_floor_reached = new_map->level_depth;
+  }
+
   // Трата сил, времени и награда с учётом множителя биома
   player->stamina -= FLOOR_STAMINA_COST;
   if (player->stamina < 0) {
@@ -473,14 +493,16 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
 
   if (new_map->is_locked) {
     snprintf(log->last_event, sizeof(log->last_event),
-             "Этаж %d (%s, +%d зол.). Этаж заперт решёткой (X) — победите "
-             "Босса (B)!",
-             new_map->level_depth, get_biome_name(new_map->info.biome), reward);
+             "Этаж %d пройден за %d сек.! Этаж %d (%s, +%d зол.) заперт "
+             "решёткой (X) — победите Босса (B)!",
+             prev_depth, floor_sec, new_map->level_depth,
+             get_biome_name(new_map->info.biome), reward);
   } else {
     snprintf(log->last_event, sizeof(log->last_event),
-             "Переход на этаж %d (%s, шаг: %d вын., золото: x%d). Награда: +%d "
-             "золота.",
-             new_map->level_depth, get_biome_name(new_map->info.biome),
+             "Этаж %d пройден за %d сек.! Переход на этаж %d (%s, шаг: %d "
+             "вын., золото: x%d). Награда: +%d золота.",
+             prev_depth, floor_sec, new_map->level_depth,
+             get_biome_name(new_map->info.biome),
              new_map->info.step_stamina_cost, new_map->info.gold_multiplier,
              reward);
   }
@@ -492,7 +514,7 @@ static int switch_to_new_floor(Map **map_ptr, Player *player, int next_x,
 // Шаг героя по карте
 static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
                      char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN],
-                     AdventureLog *log) {
+                     AdventureLog *log, time_t *floor_start_time) {
   Map *map = *map_ptr;
   int next_x = player->x + dx;
   int next_y = player->y + dy;
@@ -504,7 +526,8 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
                "Выход с этажа заблокирован решёткой (X)! Победите Босса (B).");
       return 1;
     }
-    return switch_to_new_floor(map_ptr, player, next_x, next_y, log);
+    return switch_to_new_floor(map_ptr, player, next_x, next_y, log,
+                               floor_start_time);
   }
 
   if (map->grid[next_y][next_x] == CELL_GATE) {
@@ -532,6 +555,7 @@ static int move_hero(Map **map_ptr, Player *player, int dx, int dy,
 
   player->x = next_x;
   player->y = next_y;
+  player->stats.total_steps++;
   player->stamina -= map->info.step_stamina_cost;
   if (player->stamina < 0) {
     player->stamina = 0;
@@ -589,6 +613,11 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
   player->x = map->camp_x;
   player->y = map->camp_y;
 
+  if (map->level_depth > player->stats.max_floor_reached) {
+    player->stats.max_floor_reached = map->level_depth;
+  }
+  time_t floor_start_time = time(NULL);
+
   AdventureLog log = {0};
   snprintf(log.last_event, sizeof(log.last_event),
            "Вы вошли в локацию: %s (шаг: %d вын., золото: x%d, сущностей: %d).",
@@ -644,7 +673,8 @@ void travel(Player *player, char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN]) {
         continue;
       }
 
-      if (!move_hero(&map, player, dx, dy, item_names, &log)) {
+      if (!move_hero(&map, player, dx, dy, item_names, &log,
+                     &floor_start_time)) {
         return;
       }
     }
