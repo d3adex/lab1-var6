@@ -3,7 +3,10 @@
 #include "utils.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
+
+#define MENU_INPUT_LEN 16
 
 enum MenuOption {
   MENU_EXIT = 0,
@@ -18,7 +21,8 @@ enum MenuOption {
   MENU_DIARY,
   MENU_ADVENTURE,
   MENU_CRAFT,
-  MENU_SELL_MAPS
+  MENU_SELL_MAPS,
+  MENU_STATS
 };
 
 static void print_menu(void) {
@@ -36,7 +40,29 @@ static void print_menu(void) {
          "10 - Отправиться в приключение\n"
          "11 - Расшифровать старые записи\n"
          "12 - Продать зарисованные карты\n"
-         "Введи № действия (0-12): ");
+         "P - Показать статистику\n"
+         "Введи действие (0-12, P): ");
+}
+
+static int read_menu_choice(int *choice) {
+  char input[MENU_INPUT_LEN];
+  read_string(input, sizeof(input));
+
+  if (strcmp(input, "P") == 0 || strcmp(input, "p") == 0) {
+    *choice = MENU_STATS;
+    return 1;
+  }
+
+  int num = -1;
+  char extra = '\0';
+  if (sscanf(input, "%d %c", &num, &extra) == 1 && num >= MENU_EXIT &&
+      num <= MENU_SELL_MAPS) {
+    *choice = num;
+    return 1;
+  }
+
+  printf("Неверный пункт меню (0-12, P)\n");
+  return 0;
 }
 
 static void handle_menu_choice(int choice, Player **player,
@@ -78,11 +104,14 @@ static void handle_menu_choice(int choice, Player **player,
   case MENU_SELL_MAPS:
     sell_sketched_maps(*player);
     break;
+  case MENU_STATS:
+    print_player_stats(*player);
+    break;
   case MENU_EXIT:
-    printf("Ну пока!\n");
+    printf("Ну пока\n");
     break;
   default:
-    printf("Неверный пункт меню (0-12)\n");
+    printf("Неверный пункт меню (0-12, P)\n");
     break;
   }
 }
@@ -98,7 +127,7 @@ int main(void) {
 
   do {
     print_menu();
-    if (!input_int(&task_num)) {
+    if (!read_menu_choice(&task_num)) {
       continue;
     }
     handle_menu_choice(task_num, &player, item_names);

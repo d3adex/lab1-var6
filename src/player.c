@@ -4,6 +4,70 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Обнуление статистики персонажа
+void reset_player_stats(Player *player) {
+  if (player == NULL) {
+    return;
+  }
+
+  player->stats.total_steps = 0;
+  player->stats.trees_chopped = 0;
+  player->stats.rocks_mined = 0;
+  player->stats.heals_collected = 0;
+  player->stats.monsters_defeated = 0;
+  player->stats.max_floor_reached = 0;
+  player->stats.max_damage_dealt = 0;
+  player->stats.max_damage_taken = 0;
+  player->stats.best_floor_time_sec = NO_FLOOR_RECORD;
+  player->stats.total_play_time_sec = 0;
+  player->session_start_time = time(NULL);
+}
+
+// Суммарное время в игре
+int get_total_play_time(const Player *player) {
+  if (player == NULL) {
+    return 0;
+  }
+
+  int current_session = (int)difftime(time(NULL), player->session_start_time);
+  if (current_session < 0) {
+    current_session = 0;
+  }
+  return player->stats.total_play_time_sec + current_session;
+}
+
+// Вывод статистики персонажа
+void print_player_stats(const Player *player) {
+  if (!check_player_exists(player)) {
+    return;
+  }
+
+  int total_resources = player->stats.trees_chopped + player->stats.rocks_mined;
+  int total_sec = get_total_play_time(player);
+  int minutes = total_sec / SECONDS_IN_MINUTE;
+  int seconds = total_sec % SECONDS_IN_MINUTE;
+
+  printf("\n══════════ СТАТИСТИКА ПЕРСОНАЖА ══════════\n");
+  printf("Имя:                     %s\n", player->name);
+  printf("Сделано шагов:           %d\n", player->stats.total_steps);
+  printf("Добыто ресурсов:         %d (Деревьев: %d, Камней: %d)\n",
+         total_resources, player->stats.trees_chopped,
+         player->stats.rocks_mined);
+  printf("Собрано аптечек (+):     %d\n", player->stats.heals_collected);
+  printf("Побеждено монстров:      %d\n", player->stats.monsters_defeated);
+  printf("Макс. достигнутый этаж:  %d\n", player->stats.max_floor_reached);
+  printf("Макс. нанесённый урон:   %d\n", player->stats.max_damage_dealt);
+  printf("Макс. полученный урон:   %d\n", player->stats.max_damage_taken);
+  if (player->stats.best_floor_time_sec == NO_FLOOR_RECORD) {
+    printf("Рекорд скорости этажа:   не установлен\n");
+  } else {
+    printf("Рекорд скорости этажа:   %d сек.\n",
+           player->stats.best_floor_time_sec);
+  }
+  printf("Суммарное время в игре:  %d мин. %d сек.\n", minutes, seconds);
+  printf("══════════════════════════════════════════\n\n");
+}
+
 // Динамическое создание персонажа
 Player *create_player(void) {
   Player *player = malloc(sizeof(Player));
@@ -29,6 +93,8 @@ Player *create_player(void) {
   for (int i = 0; i < player->inventory_size; i++) {
     player->inventory[i] = 0;
   }
+
+  reset_player_stats(player);
 
   printf("Введи имя фермера: ");
   read_string(player->name, sizeof(player->name));
@@ -63,6 +129,7 @@ void free_player(Player *player) {
   if (player == NULL) {
     return;
   }
+  print_player_stats(player);
   uintptr_t addr = (uintptr_t)player;
   free(player);
   printf("Память структуры по адресу %p освобождена\n", (void *)addr);
@@ -199,6 +266,7 @@ void sell_sketched_maps(Player *player) {
          "золота! Всего золота: %d\n",
          count, bonus_gold, player->gold);
 }
+
 // Добавление добытого предмета в первый свободный слот (по индексу)
 int add_item_to_inventory(Player *player, int item_id) {
   if (player == NULL || item_id <= 0 || item_id >= MAX_ITEMS) {

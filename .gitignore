@@ -1,7 +1,7 @@
 .cache/
 .vscode/
+.env
 main
 build/
-data/secrets.txt
 data/output.txt
 data/diary.txt

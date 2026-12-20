@@ -2,6 +2,7 @@
 #define PLAYER_H
 
 #include "utils.h"
+#include <time.h>
 
 #define START_HP 100
 #define START_STAMINA 50
@@ -9,6 +10,21 @@
 #define START_ATTACK 5
 #define START_DEFENSE 2
 #define MAP_SELL_PRICE 25
+#define NO_FLOOR_RECORD -1
+#define SECONDS_IN_MINUTE 60
+
+typedef struct Stats {
+  int total_steps;
+  int trees_chopped;
+  int rocks_mined;
+  int heals_collected;
+  int monsters_defeated;
+  int max_floor_reached;
+  int max_damage_dealt;
+  int max_damage_taken;
+  int best_floor_time_sec;
+  int total_play_time_sec;
+} Stats;
 
 typedef struct Player {
   char name[MAX_NAME_LEN + 1];
@@ -26,6 +42,8 @@ typedef struct Player {
   int hour;
   int inventory[MAX_ITEMS];
   int inventory_size;
+  Stats stats;
+  time_t session_start_time;
 } Player;
 
 // Жизненный цикл персонажа
@@ -33,6 +51,11 @@ Player *create_player(void);
 void recreate_player(Player **player);
 void free_player(Player *player);
 int check_player_exists(const Player *player);
+
+// Статистика
+void reset_player_stats(Player *player);
+int get_total_play_time(const Player *player);
+void print_player_stats(const Player *player);
 
 // Карточка, режим дня и продажа карт
 void print_player_card(const Player *player,
