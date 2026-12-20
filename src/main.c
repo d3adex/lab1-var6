@@ -1,5 +1,6 @@
 #include "map.h"
 #include "player.h"
+#include "save.h"
 #include "utils.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,8 @@ enum MenuOption {
   MENU_ADVENTURE,
   MENU_CRAFT,
   MENU_SELL_MAPS,
+  MENU_SAVE,
+  MENU_LOAD,
   MENU_STATS
 };
 
@@ -40,14 +43,24 @@ static void print_menu(void) {
          "10 - Отправиться в приключение\n"
          "11 - Расшифровать старые записи\n"
          "12 - Продать зарисованные карты\n"
+         "S - Сохранить персонажа\n"
+         "L - Загрузить персонажа\n"
          "P - Показать статистику\n"
-         "Введи действие (0-12, P): ");
+         "Введи действие (0-12, S, L, P): ");
 }
 
 static int read_menu_choice(int *choice) {
   char input[MENU_INPUT_LEN];
   read_string(input, sizeof(input));
 
+  if (strcmp(input, "S") == 0 || strcmp(input, "s") == 0) {
+    *choice = MENU_SAVE;
+    return 1;
+  }
+  if (strcmp(input, "L") == 0 || strcmp(input, "l") == 0) {
+    *choice = MENU_LOAD;
+    return 1;
+  }
   if (strcmp(input, "P") == 0 || strcmp(input, "p") == 0) {
     *choice = MENU_STATS;
     return 1;
@@ -61,7 +74,7 @@ static int read_menu_choice(int *choice) {
     return 1;
   }
 
-  printf("Неверный пункт меню (0-12, P)\n");
+  printf("Неверный пункт меню (0-12, S, L, P)\n");
   return 0;
 }
 
@@ -104,6 +117,12 @@ static void handle_menu_choice(int choice, Player **player,
   case MENU_SELL_MAPS:
     sell_sketched_maps(*player);
     break;
+  case MENU_SAVE:
+    save_player(*player, DEFAULT_SAVE_FILE);
+    break;
+  case MENU_LOAD:
+    load_player(player, DEFAULT_SAVE_FILE);
+    break;
   case MENU_STATS:
     print_player_stats(*player);
     break;
@@ -111,7 +130,7 @@ static void handle_menu_choice(int choice, Player **player,
     printf("Ну пока\n");
     break;
   default:
-    printf("Неверный пункт меню (0-12, P)\n");
+    printf("Неверный пункт меню (0-12, S, L, P)\n");
     break;
   }
 }

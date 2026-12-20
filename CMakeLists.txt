@@ -10,6 +10,7 @@ add_executable(main
     src/map.c
     src/utils.c
     src/entity.c
+    src/save.c
 )
 
 target_include_directories(main PRIVATE src)
