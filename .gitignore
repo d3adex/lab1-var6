@@ -1,7 +1,16 @@
+# Исполняемые файлы
+*.exe
+*.o
+*.out
+main
+
+# Папки
 .cache/
 .vscode/
-.env
-main
+cmake-build-*/
 build/
-data/output.txt
+
+# Файлы
+.env
 data/diary.txt
+data/output.txt
