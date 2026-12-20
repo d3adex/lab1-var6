@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // Проверка корректности загруженных данных персонажа
 static int is_valid_player(const Player *p) {
@@ -41,7 +42,33 @@ static int is_valid_player(const Player *p) {
   return 1;
 }
 
-// Сохранение персонажа и статистики в файл
+// Начисление пассивного дохода фермы за время отсутствия игрока (Вариант 6)
+static void apply_offline_progress(Player *player, time_t saved_time) {
+  double diff_sec = difftime(time(NULL), saved_time);
+  if (diff_sec < SECONDS_IN_MINUTE) {
+    return;
+  }
+
+  long long minutes_away = (long long)(diff_sec / SECONDS_IN_MINUTE);
+  long long paid_minutes = minutes_away;
+  if (paid_minutes > OFFLINE_MAX_MINUTES) {
+    paid_minutes = OFFLINE_MAX_MINUTES;
+  }
+
+  int earned_gold = (int)(paid_minutes * OFFLINE_GOLD_PER_MINUTE);
+  player->gold += earned_gold;
+
+  if (minutes_away > OFFLINE_MAX_MINUTES) {
+    printf("Вы отсутствовали %lld минут (учтено максимум %d ч.). "
+           "Ваша ферма заработала %d золота!\n",
+           minutes_away, OFFLINE_MAX_HOURS, earned_gold);
+  } else {
+    printf("Вы отсутствовали %lld минут. Ваша ферма заработала %d золота!\n",
+           minutes_away, earned_gold);
+  }
+}
+
+// Сохранение персонажа, статистики и метки времени в файл
 int save_player(const Player *player, const char *filename) {
   if (!check_player_exists(player)) {
     return 0;
@@ -56,6 +83,8 @@ int save_player(const Player *player, const char *filename) {
     printf("Ошибка: не удалось открыть файл \"%s\" для записи.\n", filename);
     return 0;
   }
+
+  time_t save_time = time(NULL);
 
   fprintf(file, "%s\n", SAVE_HEADER);
   fprintf(file, "%s\n", player->name);
@@ -76,13 +105,14 @@ int save_player(const Player *player, const char *filename) {
   fprintf(file, "%d %d %d %d %d\n", player->stats.max_floor_reached,
           player->stats.max_damage_dealt, player->stats.max_damage_taken,
           player->stats.best_floor_time_sec, get_total_play_time(player));
+  fprintf(file, "%lld\n", (long long)save_time);
 
   fclose(file);
   printf("Персонаж %s успешно сохранён в \"%s\"!\n", player->name, filename);
   return 1;
 }
 
-// Загрузка персонажа и статистики из файла
+// Загрузка персонажа, статистики и начисление офлайн-дохода
 int load_player(Player **player, const char *filename) {
   if (player == NULL || filename == NULL || filename[0] == '\0') {
     printf("Ошибка: не указано имя файла сохранения.\n");
@@ -143,21 +173,25 @@ int load_player(Player **player, const char *filename) {
     }
   }
 
+  long long saved_time = 0;
   if (fscanf(file, "%d %d %d %d %d", &temp.stats.total_steps,
              &temp.stats.trees_chopped, &temp.stats.rocks_mined,
              &temp.stats.heals_collected, &temp.stats.monsters_defeated) != 5 ||
       fscanf(file, "%d %d %d %d %d", &temp.stats.max_floor_reached,
              &temp.stats.max_damage_dealt, &temp.stats.max_damage_taken,
              &temp.stats.best_floor_time_sec,
-             &temp.stats.total_play_time_sec) != 5) {
-    printf("Ошибка: повреждена статистика в файле \"%s\".\n", filename);
+             &temp.stats.total_play_time_sec) != 5 ||
+      fscanf(file, "%lld", &saved_time) != 1) {
+    printf("Ошибка: повреждена статистика или время сохранения в файле "
+           "\"%s\".\n",
+           filename);
     fclose(file);
     return 0;
   }
 
   fclose(file);
 
-  if (!is_valid_player(&temp)) {
+  if (!is_valid_player(&temp) || saved_time <= 0) {
     printf("Ошибка: некорректные значения в файле \"%s\".\n", filename);
     return 0;
   }
@@ -181,5 +215,6 @@ int load_player(Player **player, const char *filename) {
 
   printf("Персонаж %s успешно загружен из \"%s\"!\n", (*player)->name,
          filename);
+  apply_offline_progress(*player, (time_t)saved_time);
   return 1;
 }
