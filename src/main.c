@@ -135,13 +135,22 @@ static void handle_menu_choice(int choice, Player **player,
   }
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
   srand((unsigned int)time(NULL));
 
   char item_names[MAX_ITEMS][MAX_ITEM_NAME_LEN];
   load_items(item_names);
 
   Player *player = NULL;
+  if (argc > 1) {
+    printf("Загружаем профиль из файла: %s\n", argv[1]);
+    if (load_player(&player, argv[1])) {
+      printf("С возвращением, %s! Вы готовы к бою.\n", player->name);
+    } else {
+      printf("Запуск в обычном режиме.\n");
+    }
+  }
+
   int task_num = -1;
 
   do {
